@@ -8,6 +8,55 @@ A Listary-style launcher for GNOME (Wayland & X11): fuzzy-search directories and
 ![输入后展开结果](docs/screenshot-results.png)
 ![右方向键弹出项目操作菜单](docs/screenshot-menu.png)
 
+## English quick start
+
+QuickJumper is a **Listary-style launcher for GNOME** (Wayland and X11). Press a global hotkey, type a few characters, and jump to a favorite folder, a recent folder, or any indexed file.
+
+**Features**
+
+- Borderless capsule search window with a gradient outline; collapses to a bare search field when the query is empty
+- Fuzzy search over GTK bookmarks, recently used folders, `zoxide` history and a filename index (multi-keyword and CJK friendly)
+- Frecency ranking that learns from your choices
+- Smart jump: types the path into the focused file manager or file dialog, otherwise opens a new Nautilus window (files are revealed and selected)
+- Per-item action menu (Right arrow): open, open with…, parent folder, terminal, copy path, copy file, add bookmark
+- Fully themeable through CSS
+
+**Requirements**: Python 3 + PyGObject (GTK 4), `wl-clipboard` (Wayland) or `xclip` (X11), `at-spi2-core`.
+Optional: `ydotool` (automatic key injection), `zoxide`, `fd`, `nautilus`.
+
+**Install**
+
+```bash
+git clone https://github.com/jimogsh/QuickJumper.git
+cd QuickJumper
+./install.sh --bind        # link into ~/.local/bin and bind Super+Q
+quickjumper-index          # build the filename index
+```
+
+**Auto-jump on Wayland** needs `ydotool` running (`systemctl --user enable --now ydotool`) plus write access to `/dev/uinput`; see the udev rule in the Chinese section below. Without it, QuickJumper still works but only copies the path — press `Ctrl+L`, `Ctrl+V`, `Enter` in the dialog yourself. On X11, `xdotool` is enough.
+
+**Keys**
+
+| Key | Action |
+|---|---|
+| type | fuzzy search directories and files |
+| `↓` (empty query) | show bookmarks / frequent folders |
+| `Enter` | jump (inject into the focused window, or open a new one) |
+| `→` | per-item action menu |
+| `Ctrl+C` | copy path |
+| `Ctrl+O` / `Ctrl+T` / `Ctrl+D` | open / terminal / parent folder |
+| `Esc` or focus loss | close |
+
+**Configuration**
+
+- Index roots: `~/.config/quickjumper/roots` (one path per line), then `quickjumper-index --force`
+- Theme: `~/.config/quickjumper/style.css` (see `docs/style.css`)
+- Usage history: `~/.local/share/quickjumper/frecency.json`
+
+**Notes**: clean-room reimplementation, not affiliated with Listary. Wayland does not allow drawing inside another application's file dialog, so QuickJumper injects keystrokes (`Ctrl+L`, paste, `Enter`) instead of embedding a toolbar. Foreground windows are detected through AT-SPI; applications without an accessibility tree fall back to opening a new file-manager window.
+
+---
+
 ## 特性
 
 - **无边框胶囊搜索框**：圆角 + 彩色渐变描边，空输入时只有搜索框，输入后展开结果，失焦自动关闭
