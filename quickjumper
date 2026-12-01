@@ -1,0 +1,550 @@
+#!/usr/bin/env bash
+# quickjumper —— Listary 风格的“跳到收藏/近期/常用目录”
+#
+# 流程: 全局快捷键 -> GTK/fzf 选择器 -> 复制路径到剪贴板
+#       -> (可选) 向当前窗口发送 Ctrl+L / Ctrl+A / Ctrl+V / Enter
+#
+# 通过 AT-SPI 探测前台窗口（Wayland / X11 都可用）：
+#   前台是文件管理器或文件对话框 -> 注入 Ctrl+L、Ctrl+A、Ctrl+V、Enter
+#   前台是其它窗口或桌面         -> 新开 Nautilus 窗口并跳转（文件用 --select）
+# AT-SPI 不可用时退回 xdotool（X11）或 --force 的旧行为。
+#
+# 用法:
+#   quickjumper                 # 自动模式
+#   quickjumper --copy          # 只复制路径，不发送按键
+#   quickjumper --force         # 总是发送按键（跳过窗口判断）
+#   quickjumper --no-enter      # 粘贴后不按回车，留给你检查
+#   quickjumper --all           # 候选里包含已经不存在的目录
+#   quickjumper --picker=gtk    # gtk | fzf | auto
+#   quickjumper --backend=...   # xdotool | ydotool | wtype | none | auto
+#   quickjumper --list          # 只打印候选目录
+#   quickjumper --debug         # 打印探测到的窗口类型和后端
+#   quickjumper --print         # 把选中的路径打印到 stdout
+#
+# 快捷键建议: GNOME 设置 -> 键盘 -> 自定义快捷键 -> 命令填 quickjumper 的绝对路径
+
+set -uo pipefail
+
+BOOKMARKS="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/bookmarks"
+RECENT="${XDG_DATA_HOME:-$HOME/.local/share}/recently-used.xbel"
+SELF_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+PICKER_PY="${JUMPDIR_PICKER:-$SELF_DIR/quickjumper-picker.py}"
+
+MODE=auto          # auto | copy | force | list
+PRESS_ENTER=1
+INCLUDE_MISSING=0
+BACKEND=auto
+PICKER=auto
+DEBUG=0
+PRINT_ONLY=0
+
+usage() {
+  cat <<'EOF'
+quickjumper —— Listary 风格的目录/文件启动器
+
+跳转行为（Enter / jump）:
+  前台是 Nautilus 或文件对话框 -> 在原窗口注入 Ctrl+L 跳转
+  前台是其它窗口或桌面         -> 新开 Nautilus 窗口（文件则打开所在目录并选中）
+  --copy 或选择器里按 Ctrl+C   -> 只复制路径，不开窗口、不发按键
+
+选择器内按键:
+  Enter        跳转（目录或文件路径交给当前对话框/文件管理器）
+  Ctrl+C/Y     只复制路径
+  Ctrl+O       用默认程序打开
+  Ctrl+T       在该目录打开终端
+  Ctrl+D       在文件管理器里打开所在目录
+  Esc          取消
+
+命令行参数:
+  quickjumper                 自动模式（像对话框就发送按键，否则只复制）
+  quickjumper --copy          只复制路径
+  quickjumper --force         总是发送按键（Wayland 下需要）
+  quickjumper --no-enter      粘贴后不按回车
+  quickjumper --all           静态候选包含已不存在的目录
+  quickjumper --picker=gtk|fzf|auto
+  quickjumper --backend=xdotool|ydotool|wtype|none|auto
+  quickjumper --list          打印静态目录候选
+  quickjumper --debug         打印窗口类型与后端
+  quickjumper --print         打印 "动作<TAB>路径" 到 stdout
+
+相关文件:
+  ~/.cache/quickjumper/paths.tsv          路径索引（quickjumper-index 构建）
+  ~/.local/share/quickjumper/frecency.json 使用频率自学习
+  ~/.config/quickjumper/roots             可选，自定义索引根目录
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --copy)      MODE=copy ;;
+    --force)     MODE=force ;;
+    --list)      MODE=list ;;
+    --all)       INCLUDE_MISSING=1 ;;
+    --no-enter)  PRESS_ENTER=0 ;;
+    --print)     PRINT_ONLY=1 ;;
+    --debug)     DEBUG=1 ;;
+    --backend)   BACKEND="${2:?}"; shift ;;
+    --backend=*) BACKEND="${1#*=}" ;;
+    --picker)    PICKER="${2:?}"; shift ;;
+    --picker=*)  PICKER="${1#*=}" ;;
+    -h|--help)   usage; exit 0 ;;
+    *) echo "未知参数: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+
+# ---------- 候选目录 ----------
+build_candidates() {
+  python3 - "$BOOKMARKS" "$RECENT" "$INCLUDE_MISSING" <<'PY'
+import os
+import sys
+import urllib.parse
+from xml.etree import ElementTree as ET
+
+bookmarks, recent, allow_missing = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+home = os.path.expanduser("~")
+blocked_roots = [os.path.join(home, d) for d in
+                 (".cache", ".local", ".config", ".mozilla", ".thumbnails")]
+blocked_roots += ["/tmp", "/var/tmp", "/proc", "/sys", "/dev", "/run"]
+seen, out = set(), []
+
+def blocked(path):
+    if path == home:
+        return True
+    return any(path == b or path.startswith(b + os.sep) for b in blocked_roots)
+
+def add(path):
+    if not path:
+        return
+    path = os.path.normpath(os.path.expanduser(path))
+    if path in seen or blocked(path):
+        return
+    if not allow_missing and not os.path.isdir(path):
+        return
+    seen.add(path)
+    out.append(path)
+
+# 1) GTK 书签（Nautilus 侧栏、所有 GTK 对话框共用）
+try:
+    with open(bookmarks, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line.startswith("file://"):
+                continue
+            uri = line.split(None, 1)[0]
+            add(urllib.parse.unquote(uri[len("file://"):]))
+except FileNotFoundError:
+    pass
+
+# 2) 最近访问过的文件 -> 它们所在的目录（按 modified 倒序）
+try:
+    root = ET.parse(recent).getroot()
+    items = []
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] != "bookmark":
+            continue
+        href = el.get("href") or ""
+        if not href.startswith("file://"):
+            continue
+        stamp = el.get("modified") or el.get("visited") or ""
+        items.append((stamp, urllib.parse.unquote(href[len("file://"):])))
+    for _, path in sorted(items, reverse=True):
+        add(os.path.dirname(path))
+except Exception:
+    pass
+
+print("\n".join(out[:400]))
+PY
+}
+
+# zoxide 的记录同样过滤掉缓存/临时目录
+filter_noise() {
+  while IFS= read -r p; do
+    case "$p" in
+      "$HOME"|"$HOME"/.cache|"$HOME"/.local|"$HOME"/.config|\
+      "$HOME"/.cache/*|"$HOME"/.local/*|"$HOME"/.config/*|\
+      "$HOME"/.mozilla/*|"$HOME"/.thumbnails/*|\
+      /tmp/*|/var/tmp/*|/proc/*|/sys/*|/dev/*|/run/*) continue ;;
+    esac
+    printf '%s\n' "$p"
+  done
+}
+
+TMP_LIST="$(mktemp)"
+TMP_OUT="$(mktemp)"
+trap 'rm -f "$TMP_LIST" "$TMP_OUT"' EXIT
+
+{
+  build_candidates
+  command -v zoxide >/dev/null 2>&1 && zoxide query -l 2>/dev/null | filter_noise
+} | awk 'NF && !seen[$0]++' > "$TMP_LIST"
+
+if [ "$MODE" = list ]; then
+  cat "$TMP_LIST"
+  exit 0
+fi
+
+if [ ! -s "$TMP_LIST" ]; then
+  notify-send -a quickjumper -i dialog-warning "没有可用的目录" \
+    "书签、最近记录和 zoxide 都是空的" 2>/dev/null || true
+  exit 1
+fi
+
+# ---------- 选择器 ----------
+have_gtk() {
+  python3 -c 'import gi; gi.require_version("Gtk", "4.0")' >/dev/null 2>&1
+}
+
+pick() {
+  case "$PICKER" in
+    gtk)
+      have_gtk || { echo "缺少 PyGObject/GTK4" >&2; return 1; }
+      "$PICKER_PY" "$TMP_LIST" > "$TMP_OUT"
+      ;;
+    fzf)
+      command -v fzf >/dev/null || { echo "缺少 fzf" >&2; return 1; }
+      fzf --height 70% --reverse --border --prompt '跳转到> ' \
+          --preview 'ls -la --color=always -- {} 2>/dev/null | head -40' \
+          < "$TMP_LIST" > "$TMP_OUT"
+      ;;
+    auto)
+      if have_gtk; then
+        "$PICKER_PY" "$TMP_LIST" > "$TMP_OUT"
+      elif command -v fzf >/dev/null 2>&1; then
+        fzf --height 70% --reverse --border --prompt '跳转到> ' \
+            --preview 'ls -la --color=always -- {} 2>/dev/null | head -40' \
+            < "$TMP_LIST" > "$TMP_OUT" || true
+      else
+        echo "没有可用的选择器（需要 GTK4 或 fzf）" >&2
+        return 1
+      fi
+      ;;
+    *)
+      echo "未知选择器: $PICKER" >&2
+      return 2
+      ;;
+  esac
+}
+
+pick || exit 1
+LINE="$(head -n 1 "$TMP_OUT" 2>/dev/null)"
+[ -n "$LINE" ] || exit 0        # 用户取消
+
+# 选择器输出 "动作<TAB>路径"；fzf 等旧输出只有路径时按 jump 处理
+ACTION="jump"
+SEL="$LINE"
+case "$LINE" in
+  *$'\t'*)
+    ACTION="${LINE%%$'\t'*}"
+    SEL="${LINE#*$'\t'}"
+    ;;
+esac
+[ -n "$SEL" ] || exit 0
+
+if [ "$PRINT_ONLY" = 1 ]; then
+  printf '%s\t%s\n' "$ACTION" "$SEL"
+  exit 0
+fi
+
+# 目标目录：文件取其所在目录
+dir_of() {
+  if [ -d "$1" ]; then printf '%s' "$1"; else dirname "$1"; fi
+}
+
+open_with_default() {
+  setsid gio open "$1" >/dev/null 2>&1 &
+}
+
+open_terminal() {
+  local dir="$1"
+  if command -v kgx >/dev/null 2>&1; then
+    setsid kgx --working-directory="$dir" >/dev/null 2>&1 &
+  elif command -v gnome-terminal >/dev/null 2>&1; then
+    setsid gnome-terminal --working-directory="$dir" >/dev/null 2>&1 &
+  elif command -v xterm >/dev/null 2>&1; then
+    setsid xterm -e "cd $(printf '%q' "$dir") && exec \$SHELL" >/dev/null 2>&1 &
+  else
+    return 1
+  fi
+}
+
+# 非跳转类动作直接执行后退出
+case "$ACTION" in
+  open)
+    open_with_default "$SEL"
+    notify-send -a quickjumper -i document-open "已打开" "$SEL" 2>/dev/null || true
+    exit 0
+    ;;
+  parent)
+    open_with_default "$(dir_of "$SEL")"
+    notify-send -a quickjumper -i folder-open "已打开所在目录" "$(dir_of "$SEL")" 2>/dev/null || true
+    exit 0
+    ;;
+  term)
+    if open_terminal "$(dir_of "$SEL")"; then
+      notify-send -a quickjumper -i utilities-terminal "已在终端打开" "$(dir_of "$SEL")" 2>/dev/null || true
+      exit 0
+    fi
+    notify-send -a quickjumper -i dialog-error "没有可用的终端" "$(dir_of "$SEL")" 2>/dev/null || true
+    exit 1
+    ;;
+  copy)
+    MODE=copy
+    ;;
+  copyname|copyfile|bookmark)
+    MODE="$ACTION"
+    ;;
+  jump) ;;
+  *) ACTION=jump ;;
+esac
+
+# ---------- 复制到剪贴板 ----------
+copy_path() {
+  # 注意必须重定向 stdout/stderr：wl-copy/xclip 会驻留后台提供剪贴板，
+  # 否则调用方用管道读 quickjumper 输出时永远等不到 EOF
+  if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null 2>&1; then
+    printf '%s' "$1" | wl-copy >/dev/null 2>&1
+  elif command -v xclip >/dev/null 2>&1; then
+    printf '%s' "$1" | xclip -selection clipboard >/dev/null 2>&1
+  elif command -v xsel >/dev/null 2>&1; then
+    printf '%s' "$1" | xsel --input --clipboard >/dev/null 2>&1
+  else
+    return 1
+  fi
+}
+
+COPIED=0
+copy_path "$SEL" && COPIED=1
+
+# ---------- 菜单里的附加动作 ----------
+if [ "$MODE" = copyname ]; then
+  copy_path "${SEL##*/}"
+  notify-send -a quickjumper -i edit-copy "已复制文件名" "${SEL##*/}" 2>/dev/null || true
+  exit 0
+fi
+
+if [ "$MODE" = copyfile ]; then
+  uri="$(python3 -c 'import sys,urllib.parse; print("file://" + urllib.parse.quote(sys.argv[1]))' "$SEL")"
+  if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null 2>&1; then
+    printf 'copy\n%s' "$uri" | wl-copy -t x-special/gnome-copied-files >/dev/null 2>&1
+  elif command -v xclip >/dev/null 2>&1; then
+    printf 'copy\n%s' "$uri" | xclip -selection clipboard -t x-special/gnome-copied-files >/dev/null 2>&1
+  fi
+  notify-send -a quickjumper -i edit-copy "已复制，可在文件管理器中 Ctrl+V 粘贴" "$SEL" 2>/dev/null || true
+  exit 0
+fi
+
+if [ "$MODE" = bookmark ]; then
+  msg="$(python3 - "$SEL" "$BOOKMARKS" <<'PY'
+import os
+import sys
+import urllib.parse
+
+path, bm_file = sys.argv[1], sys.argv[2]
+uri = "file://" + urllib.parse.quote(path)
+label = os.path.basename(path.rstrip("/")) or path
+lines = []
+if os.path.isfile(bm_file):
+    with open(bm_file, encoding="utf-8", errors="replace") as fh:
+        lines = fh.read().splitlines()
+if any(l.split(None, 1)[0] == uri for l in lines if l.strip()):
+    print("已在收藏中")
+else:
+    os.makedirs(os.path.dirname(bm_file), exist_ok=True)
+    with open(bm_file, "a", encoding="utf-8") as fh:
+        fh.write(f"{uri} {label}\n")
+    print("已加入收藏（Nautilus 侧栏和所有 GTK 对话框可见）")
+PY
+)"
+  notify-send -a quickjumper -i bookmark-new "$msg" "$SEL" 2>/dev/null || true
+  exit 0
+fi
+
+# ---------- 判断当前窗口 ----------
+classify_window() {
+  if ! command -v xdotool >/dev/null 2>&1; then
+    echo unknown; return
+  fi
+  local win cls title
+  win="$(xdotool getactivewindow 2>/dev/null)" || { echo unknown; return; }
+  cls="$(xdotool getwindowclassname "$win" 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+  title="$(xdotool getwindowname "$win" 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+  [ -n "$cls" ] || { echo unknown; return; }
+
+  case "$cls" in
+    *xdg-desktop-portal*) echo portal; return ;;
+  esac
+  case "$cls" in
+    *nautilus*|*nemo*|*caja*|*thunar*|*dolphin*|*pcmanfm*|*krusader*)
+      echo filemanager; return ;;
+  esac
+  case "$cls" in
+    *firefox*|*chromium*|*chrome*|*brave*|*vivaldi*|*opera*)
+      echo browser; return ;;
+  esac
+  if printf '%s' "$title" | grep -qiE \
+      '^(open|save|select|choose|另存为|打开|保存|选择|浏览)|(open|save|select|choose) (file|folder|directory|document|image)'; then
+    echo dialog; return
+  fi
+  echo other
+}
+
+# ---------- 按键后端 ----------
+ydotool_ready() {
+  local sock="${YDOTOOL_SOCKET:-/run/user/$(id -u)/.ydotool_socket}"
+  [ -S "$sock" ] || [ -S /tmp/.ydotool_socket ]
+}
+
+detect_backend() {
+  case "$BACKEND" in
+    xdotool|ydotool|wtype|none) echo "$BACKEND"; return ;;
+    auto) ;;
+    *) echo "未知后端: $BACKEND" >&2; echo none; return ;;
+  esac
+  if [ "${XDG_SESSION_TYPE:-}" = wayland ]; then
+    if command -v ydotool >/dev/null 2>&1 && ydotool_ready; then
+      echo ydotool
+    elif command -v wtype >/dev/null 2>&1; then
+      echo wtype
+    else
+      echo none
+    fi
+  else
+    if command -v xdotool >/dev/null 2>&1; then
+      echo xdotool
+    elif command -v ydotool >/dev/null 2>&1 && ydotool_ready; then
+      echo ydotool
+    else
+      echo none
+    fi
+  fi
+}
+
+send_keys() {
+  local backend="$1"
+  sleep 0.40   # 等选择器窗口关闭、焦点回到原窗口
+
+  case "$backend" in
+    xdotool)
+      xdotool key --clearmodifiers ctrl+l || return 1
+      sleep 0.25
+      xdotool key --clearmodifiers ctrl+a || return 1
+      sleep 0.05
+      xdotool key --clearmodifiers ctrl+v || return 1
+      sleep 0.15
+      [ "$PRESS_ENTER" = 1 ] && xdotool key Return
+      ;;
+    ydotool)
+      # 29=Ctrl 38=L 30=A 47=V 28=Enter
+      ydotool key -d 15 29:1 38:1 38:0 29:0 || return 1
+      sleep 0.25
+      ydotool key -d 15 29:1 30:1 30:0 29:0 || return 1
+      sleep 0.05
+      ydotool key -d 15 29:1 47:1 47:0 29:0 || return 1
+      sleep 0.15
+      [ "$PRESS_ENTER" = 1 ] && ydotool key -d 15 28:1 28:0
+      ;;
+    wtype)
+      wtype -M ctrl -k l -m ctrl || return 1
+      sleep 0.25
+      wtype -M ctrl -k a -m ctrl || return 1
+      sleep 0.05
+      wtype -M ctrl -k v -m ctrl || return 1
+      sleep 0.15
+      [ "$PRESS_ENTER" = 1 ] && wtype -k Return
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+# ---------- 前台窗口探测（AT-SPI，Wayland/X11 都可用） ----------
+FOCUS_PY="$SELF_DIR/quickjumper-focus.py"
+FOCUS_INFO=""
+detect_focus() {
+  [ -f "$FOCUS_PY" ] || return 1
+  FOCUS_INFO="$(python3 "$FOCUS_PY" 2>/dev/null)" || return 1
+  [ -n "$FOCUS_INFO" ]
+}
+
+# 前台不是文件管理器/对话框时，新开一个文件管理器窗口跳过去
+open_new_window() {
+  local path="$1"
+  if [ -d "$path" ]; then
+    if command -v nautilus >/dev/null 2>&1; then
+      setsid nautilus --new-window "$path" >/dev/null 2>&1 &
+    else
+      open_with_default "$path"
+    fi
+  elif [ -f "$path" ]; then
+    if command -v nautilus >/dev/null 2>&1; then
+      setsid nautilus --select "$path" >/dev/null 2>&1 &
+    else
+      open_with_default "$path"
+    fi
+  else
+    return 1
+  fi
+}
+
+BACKEND_REAL="$(detect_backend)"
+TARGET="unknown"
+sleep 0.15   # 等选择器关闭、焦点回到原窗口
+if detect_focus; then
+  case "${FOCUS_INFO%%$'\t'*}" in
+    nautilus) TARGET=filemanager ;;
+    dialog)   TARGET=dialog ;;
+    other)    TARGET=other ;;
+  esac
+fi
+if [ "$TARGET" = unknown ] && [ "$BACKEND_REAL" != none ]; then
+  TARGET="$(classify_window)"   # AT-SPI 不可用时退回 xdotool（X11）
+fi
+
+[ "$DEBUG" = 1 ] && printf 'backend=%s target=%s focus=[%s] sel=%s\n' \
+  "$BACKEND_REAL" "$TARGET" "$FOCUS_INFO" "$SEL" >&2
+
+# 前台是其它窗口（或没有文件管理器在前台）：直接开新窗口，而不是盲目发按键
+if [ "$TARGET" = other ] && [ "$MODE" != copy ]; then
+  if open_new_window "$SEL"; then
+    notify-send -a quickjumper -i folder-new "已在新窗口打开" "$SEL" 2>/dev/null || true
+    exit 0
+  fi
+fi
+
+# ---------- 决定是否发送 ----------
+SHOULD_SEND=0
+case "$MODE" in
+  force) SHOULD_SEND=1 ;;
+  auto)
+    case "$TARGET" in
+      dialog|filemanager|portal) SHOULD_SEND=1 ;;
+    esac
+    ;;
+esac
+[ "$BACKEND_REAL" = none ] && SHOULD_SEND=0
+
+# ---------- 执行 ----------
+if [ "$SHOULD_SEND" = 1 ] && send_keys "$BACKEND_REAL"; then
+  notify-send -a quickjumper -i folder "已跳转" "$SEL" 2>/dev/null || true
+  exit 0
+fi
+
+if [ "$COPIED" = 1 ]; then
+  if [ "$BACKEND_REAL" = none ]; then
+    hint="路径已复制。
+在对话框或文件管理器里按 Ctrl+L，再按 Ctrl+V，最后回车。"
+  else
+    hint="路径已复制（未自动发送按键）。
+按 Ctrl+L 打开位置栏，再按 Ctrl+V 回车。"
+  fi
+  notify-send -a quickjumper -i edit-copy "目录路径已复制" "$SEL
+
+$hint" 2>/dev/null || true
+  exit 0
+fi
+
+notify-send -a quickjumper -i dialog-error "无法复制路径" "$SEL" 2>/dev/null || true
+printf '%s\n' "$SEL"
+exit 1

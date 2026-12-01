@@ -1,0 +1,137 @@
+# QuickJumper
+
+Listary 风格的 GNOME 快速跳转 / 搜索启动器：按一个全局快捷键，输入几个字符，就能跳到收藏目录、近期目录、常用目录或任意文件。
+
+A Listary-style launcher for GNOME (Wayland & X11): fuzzy-search directories and files, jump into the focused file manager / file dialog, or open a new one.
+
+![空输入时的胶囊搜索框](docs/screenshot-empty.png)
+![输入后展开结果](docs/screenshot-results.png)
+![右方向键弹出项目操作菜单](docs/screenshot-menu.png)
+
+## 特性
+
+- **无边框胶囊搜索框**：圆角 + 彩色渐变描边，空输入时只有搜索框，输入后展开结果，失焦自动关闭
+- **多源搜索**
+  - GTK 书签（Nautilus 侧栏、所有 GTK 文件对话框共用）
+  - 最近访问目录（`recently-used.xbel`）
+  - `zoxide` 常用目录（可选）
+  - 全盘路径索引（`quickjumper-index` 构建，默认家目录）
+- **frecency 自学习**：按使用频率和新近度排序，越用越准
+- **智能跳转**（AT-SPI 识别前台窗口）
+  - 前台是 Nautilus 或文件对话框 → 在原窗口注入 `Ctrl+L` 跳转
+  - 前台是其它窗口 / 桌面 → 新开 Nautilus 窗口（文件则打开所在目录并选中）
+- **项目操作菜单**（右方向键）：打开、选择打开方式、所在目录、终端、复制路径、复制文件名、复制文件本身、加入收藏
+- **外观可完全自定义**：`~/.config/quickjumper/style.css`
+
+## 依赖
+
+| 必需 | 用途 |
+|---|---|
+| Python 3 + PyGObject（GTK 4） | 界面与搜索引擎 |
+| `wl-clipboard`（Wayland）或 `xclip`（X11） | 复制路径、向对话框粘贴 |
+| `at-spi2-core` | 识别前台窗口（GNOME 默认有） |
+
+| 可选 | 用途 |
+|---|---|
+| `ydotool` + `ydotoold` | **自动跳转**所需的按键注入（Wayland 推荐；X11 也可用 `xdotool`） |
+| `zoxide` | 把终端里的常用目录加入候选 |
+| `fd` | 加速索引构建（没有就用内置 Python 遍历） |
+| `nautilus` | 需要新开窗口跳转时 |
+
+没有 `ydotool` 也能用：选中后只复制路径，你手动 `Ctrl+L`、`Ctrl+V` 即可。
+
+## 安装
+
+```bash
+git clone https://github.com/jimogsh/QuickJumper.git
+cd QuickJumper
+./install.sh            # 链接到 ~/.local/bin，并检查依赖
+./install.sh --bind     # 顺便把全局快捷键设为 Super+Q
+```
+
+`install.sh` 只做用户级改动，不需要 root。
+
+### 启用自动跳转（Wayland）
+
+Arch 示例：
+
+```bash
+sudo pacman -S ydotool
+echo 'KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput", TAG+="uaccess"' \
+  | sudo tee /etc/udev/rules.d/60-uinput.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger /dev/uinput
+sudo usermod -aG input "$USER"       # 重新登录一次
+systemctl --user enable --now ydotool
+```
+
+> 某些系统上 `/dev/uinput` 会被其它服务（如 brltty）写入 ACL，导致 `GROUP=input` 不生效，规则里的 `TAG+="uaccess"` 就是为这种情况准备的。
+
+X11 会话下直接 `sudo pacman -S xdotool` 即可，不需要 ydotool。
+
+首次使用先构建索引：
+
+```bash
+quickjumper-index          # 默认索引 $HOME
+```
+
+索引超过 12 小时会在打开搜索框时自动后台重建。
+
+## 使用
+
+默认快捷键 `Super+Q`（可用 `install.sh --bind` 设置，或在 GNOME 设置 → 键盘 → 自定义快捷键里把命令设为 `quickjumper --force`）。
+
+| 按键 | 作用 |
+|---|---|
+| 输入文字 | 模糊搜索目录和文件（支持多关键词、中文） |
+| `↓`（空输入时） | 展开收藏 / 常用目录 |
+| `↑` `↓` | 移动选中项 |
+| `Enter` | 跳转：在原窗口注入路径，或新开文件管理器窗口 |
+| `→` | 项目操作菜单 |
+| `Ctrl+C` / `Ctrl+Y` | 复制路径 |
+| `Ctrl+O` | 用默认程序打开 |
+| `Ctrl+T` | 在该目录打开终端 |
+| `Ctrl+D` | 打开所在目录 |
+| `Esc` / 失焦 | 关闭 |
+
+菜单打开时：`↑↓` 选择、`Enter` 执行、`Esc`/`←`/`→` 关闭。
+
+## 配置
+
+**索引根目录**：`~/.config/quickjumper/roots`，一行一个路径，然后 `quickjumper-index --force`。
+
+**外观**：`~/.config/quickjumper/style.css`，优先级高于内置样式。常用项：
+
+```css
+.jd-frame { padding: 3px; }                 /* 渐变描边粗细 */
+.jd-inner { background-color: #15151d; }     /* 胶囊内部底色 */
+.jd-entry { min-height: 64px; }              /* 搜索框高度 */
+```
+
+完整示例见 [`docs/style.css`](docs/style.css)。删掉该文件即恢复默认。
+
+**使用记录**：`~/.local/share/quickjumper/frecency.json`，删除即重置排序。
+
+## 命令行
+
+```text
+quickjumper                 自动判断前台窗口并跳转
+quickjumper --copy          只复制路径
+quickjumper --force         允许注入按键（Wayland 建议带上）
+quickjumper --no-enter      粘贴后不回车，先检查
+quickjumper --list          打印静态目录候选
+quickjumper --debug         打印前台窗口类型与注入后端
+quickjumper --print         输出 "动作<TAB>路径"，便于脚本调用
+quickjumper-index [--force|--if-stale|--root PATH|--max N]
+quickjumper-picker.py --self-test
+```
+
+## 原理与限制
+
+- **不是 Listary 的移植**：Windows 版靠钩进 Win32 公共文件对话框，Linux 没有对应钩子点。QuickJumper 是 clean-room 重写，与 Listary 官方无关。
+- **跳转靠“注入按键”而不是注入 UI**：Wayland 不允许向其它进程的窗口里画东西，所以工具条无法像 Listary 那样内嵌进任意对话框。
+- **前台识别走 AT-SPI**：少数不暴露无障碍树的程序（部分 Qt 应用）会被判为“其它窗口”，此时会新开文件管理器；路径已复制，可手动粘贴。
+- **索引基于文件名**，不做全文内容搜索。
+
+## License
+
+MIT © jimogsh
