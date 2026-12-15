@@ -19,6 +19,7 @@ QuickJumper is a **Listary-style launcher for GNOME** (Wayland and X11). Press a
 - Frecency ranking that learns from your choices
 - Smart jump: types the path into the focused file manager or file dialog, otherwise opens a new Nautilus window (files are revealed and selected)
 - Per-item action menu (Right arrow): open, open with…, parent folder, terminal, copy path, copy file, add bookmark
+- Copying a file offers `text/uri-list` **and** `x-special/gnome-copied-files`, so it pastes into Nautilus **and chat apps** (WeChat, Telegram); images additionally provide `image/png` for pasting as a photo
 - Fully themeable through CSS
 
 **Requirements**: Python 3 + PyGObject (GTK 4), `wl-clipboard` (Wayland) or `xclip` (X11), `at-spi2-core`.
@@ -70,6 +71,7 @@ quickjumper-index          # build the filename index
   - 前台是 Nautilus 或文件对话框 → 在原窗口注入 `Ctrl+L` 跳转
   - 前台是其它窗口 / 桌面 → 新开 Nautilus 窗口（文件则打开所在目录并选中）
 - **项目操作菜单**（右方向键）：打开、选择打开方式、所在目录、终端、复制路径、复制文件名、复制文件本身、加入收藏
+- **复制即可发送**：复制文件时同时提供 `text/uri-list` 和 `x-special/gnome-copied-files`，既能粘到 Nautilus，也能粘到**微信 / Telegram** 等聊天窗口；图片还会额外提供 `image/png`，可直接粘贴为图片发送
 - **外观可完全自定义**：`~/.config/quickjumper/style.css`
 
 ## 依赖
@@ -179,6 +181,7 @@ quickjumper-picker.py --self-test
 - **不是 Listary 的移植**：Windows 版靠钩进 Win32 公共文件对话框，Linux 没有对应钩子点。QuickJumper 是 clean-room 重写，与 Listary 官方无关。
 - **跳转靠“注入按键”而不是注入 UI**：Wayland 不允许向其它进程的窗口里画东西，所以工具条无法像 Listary 那样内嵌进任意对话框。
 - **前台识别走 AT-SPI**：少数不暴露无障碍树的程序（部分 Qt 应用）会被判为“其它窗口”，此时会新开文件管理器；路径已复制，可手动粘贴。
+- **剪贴板实现**：GTK 在 Wayland 下设置剪贴板需要输入事件序列号，无窗口的后台进程拿不到，因此 `quickjumper-clipboard.py` 在存在 XWayland 时强制使用 X11 后端（Mutter 会把这些 MIME 类型桥接到 Wayland，微信/Telegram 也能读取）。纯 Wayland 且无 XWayland 时退回 `wl-copy` 单格式（`text/uri-list` 或 `image/png`）。
 - **索引基于文件名**，不做全文内容搜索。
 
 ## License

@@ -695,7 +695,7 @@ def run_gui(engine):
                 ("在终端打开", lambda: self.run_action("term")),
                 ("复制路径", lambda: self.run_action("copy")),
                 ("复制文件名", lambda: self.run_action("copyname")),
-                ("复制（可粘贴到文件管理器）", lambda: self.run_action("copyfile")),
+                ("复制（可粘贴到文件管理器/聊天）", lambda: self.run_action("copyfile")),
             ]
             if is_dir:
                 entries.append(("加入收藏", lambda: self.run_action("bookmark")))

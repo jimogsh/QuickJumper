@@ -9,7 +9,7 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREFIX="${PREFIX:-$HOME/.local}"
 BIN="$PREFIX/bin"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/quickjumper"
-FILES=(quickjumper quickjumper-picker.py quickjumper-index quickjumper-focus.py)
+FILES=(quickjumper quickjumper-picker.py quickjumper-index quickjumper-focus.py quickjumper-clipboard.py)
 
 BIND=0
 WITH_STYLE=0

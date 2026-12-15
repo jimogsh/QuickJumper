@@ -314,7 +314,8 @@ copy_path() {
 }
 
 COPIED=0
-copy_path "$SEL" && COPIED=1
+# copyfile 由多格式剪贴板助手统一处理，避免被纯文本覆盖
+[ "$MODE" != copyfile ] && copy_path "$SEL" && COPIED=1
 
 # ---------- 菜单里的附加动作 ----------
 if [ "$MODE" = copyname ]; then
@@ -324,13 +325,20 @@ if [ "$MODE" = copyname ]; then
 fi
 
 if [ "$MODE" = copyfile ]; then
-  uri="$(python3 -c 'import sys,urllib.parse; print("file://" + urllib.parse.quote(sys.argv[1]))' "$SEL")"
-  if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null 2>&1; then
-    printf 'copy\n%s' "$uri" | wl-copy -t x-special/gnome-copied-files >/dev/null 2>&1
-  elif command -v xclip >/dev/null 2>&1; then
-    printf 'copy\n%s' "$uri" | xclip -selection clipboard -t x-special/gnome-copied-files >/dev/null 2>&1
+  # 多格式提供：Nautilus 用 x-special/gnome-copied-files，
+  # 微信/Telegram 等用 text/uri-list，图片额外提供 image/png 可直接粘贴发送
+  CLIPBOARD_PY="$SELF_DIR/quickjumper-clipboard.py"
+  if [ -f "$CLIPBOARD_PY" ]; then
+    setsid python3 "$CLIPBOARD_PY" "$SEL" 600 >/dev/null 2>&1 &
+  else
+    uri="$(python3 -c 'import sys,urllib.parse; print("file://" + urllib.parse.quote(sys.argv[1]))' "$SEL")"
+    if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null 2>&1; then
+      printf 'copy\n%s' "$uri" | wl-copy -t x-special/gnome-copied-files >/dev/null 2>&1
+    elif command -v xclip >/dev/null 2>&1; then
+      printf 'copy\n%s' "$uri" | xclip -selection clipboard -t x-special/gnome-copied-files >/dev/null 2>&1
+    fi
   fi
-  notify-send -a quickjumper -i edit-copy "已复制，可在文件管理器中 Ctrl+V 粘贴" "$SEL" 2>/dev/null || true
+  notify-send -a quickjumper -i edit-copy "已复制，可粘贴到文件管理器或聊天窗口" "$SEL" 2>/dev/null || true
   exit 0
 fi
 
