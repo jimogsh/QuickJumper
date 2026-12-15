@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .DS_Store
 *.swp
+
+# 本地参考图
+效果图-*.png

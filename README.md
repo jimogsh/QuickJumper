@@ -14,7 +14,7 @@ QuickJumper is a **Listary-style launcher for GNOME** (Wayland and X11). Press a
 
 **Features**
 
-- Borderless capsule search window with a gradient outline; collapses to a bare search field when the query is empty
+- Borderless translucent capsule search window with a purple action button; collapses to a bare capsule when empty and expands to a rounded panel while typing (CSS themeable)
 - Fuzzy search over GTK bookmarks, recently used folders, `zoxide` history and a filename index (multi-keyword and CJK friendly)
 - Frecency ranking that learns from your choices
 - Smart jump: types the path into the focused file manager or file dialog, otherwise opens a new Nautilus window (files are revealed and selected)
@@ -60,7 +60,7 @@ quickjumper-index          # build the filename index
 
 ## 特性
 
-- **无边框胶囊搜索框**：圆角 + 彩色渐变描边，空输入时只有搜索框，输入后展开结果，失焦自动关闭
+- **无边框半透明深色胶囊搜索框 + 紫色跳转按钮**：空输入时只有胶囊，输入后展开为圆角面板，失焦自动关闭；样式可用 CSS 完全自定义（也可改回彩虹渐变描边）
 - **多源搜索**
   - GTK 书签（Nautilus 侧栏、所有 GTK 文件对话框共用）
   - 最近访问目录（`recently-used.xbel`）
@@ -153,10 +153,13 @@ quickjumper-index          # 默认索引 $HOME
 **外观**：`~/.config/quickjumper/style.css`，优先级高于内置样式。常用项：
 
 ```css
-.jd-frame { padding: 3px; }                 /* 渐变描边粗细 */
-.jd-inner { background-color: #15151d; }     /* 胶囊内部底色 */
-.jd-entry { min-height: 64px; }              /* 搜索框高度 */
+.jd-inner { background-color: rgba(12, 12, 16, 0.78); }  /* 胶囊底色与不透明度 */
+.jd-inner { border-radius: 55px; }                        /* 收起时的圆角 */
+.jd-entry { font-size: 20px; }                            /* 字号 */
+.jd-go { color: #c5a5ff; }                                /* 箭头按钮颜色 */
 ```
+
+想恢复彩虹渐变描边，把 `.jd-frame` 改为 `padding: 3px; background-image: linear-gradient(...)`，并把 `.jd-inner` 的 `border` 设为 `none`。
 
 完整示例见 [`docs/style.css`](docs/style.css)。删掉该文件即恢复默认。
 

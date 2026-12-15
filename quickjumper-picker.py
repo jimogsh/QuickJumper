@@ -248,29 +248,35 @@ class Engine:
 DEFAULT_CSS = """
 window.jd-window { background: transparent; }
 
-/* 渐变描边：padding 就是边框厚度 */
+/* 外层只负责透明与定位，不再画渐变描边 */
 .jd-frame {
-  border-radius: 26px;
-  padding: 3px;
-  margin: 16px;
-  background-image: linear-gradient(100deg,
-      #f59e0b 0%, #ef4444 18%, #22c55e 42%,
-      #06b6d4 64%, #6366f1 82%, #a855f7 100%);
-  box-shadow: 0 12px 42px rgba(0, 0, 0, 0.55);
-}
-
-.jd-inner {
-  border-radius: 23px;
-  background-color: #15151d;   /* 与搜索框一致：整个胶囊内部只有一种底色 */
+  margin: 12px;
   padding: 0;
+  background: none;
+  box-shadow: none;
 }
 
-/* 只有结果列表区域需要边距，搜索框本身紧贴内壳 */
-.jd-list { padding: 2px 12px 12px 12px; }
+/* 半透明深色胶囊；展开结果后变成普通圆角面板 */
+.jd-inner {
+  border-radius: 55px;
+  background-color: rgba(12, 12, 16, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  padding: 6px 12px 6px 26px;
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.45);
+}
+.jd-inner.expanded {
+  border-radius: 26px;
+  padding: 14px;
+}
+
+/* 结果列表区域的边距 */
+.jd-list { padding: 4px 4px 2px 4px; }
 
 /* 胶囊搜索框：内部只有一种底色，内层文本框完全隐藏。
    注意：GTK4 的 SearchEntry 节点名是 entry（带 .search 类），不是 searchentry，
    所以这里必须用类选择器 .jd-entry，写 searchentry 是不会命中的。 */
+.jd-entrybar { background: transparent; }
+
 .jd-entry {
   background: transparent;
   background-color: transparent;
@@ -279,11 +285,12 @@ window.jd-window { background: transparent; }
   box-shadow: none;
   outline-width: 0;
   outline-color: transparent;
-  margin: 6px 8px;
-  padding: 10px 18px;
-  min-height: 64px;
-  font-size: 18px;
-  color: #f2f2f7;
+  margin: 0;
+  padding: 10px 4px;
+  min-height: 44px;
+  font-size: 20px;
+  color: rgba(255, 255, 255, 0.95);
+  caret-color: #ffffff;
 }
 .jd-entry:focus-within, .jd-entry:focus {
   border: none;
@@ -299,15 +306,34 @@ window.jd-window { background: transparent; }
   box-shadow: none;
   outline-width: 0;
   outline-color: transparent;
-  color: #f2f2f7;
-  caret-color: #7dd3fc;
+  color: rgba(255, 255, 255, 0.95);
+  caret-color: #ffffff;
 }
+.jd-entry placeholder { color: rgba(255, 255, 255, 0.55); }
 .jd-entry image { color: #8a8a96; }
+
+/* 右侧紫色箭头按钮（等于按 Enter） */
+.jd-go {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  outline-width: 0;
+  border-radius: 50%;
+  min-width: 54px;
+  min-height: 54px;
+  padding: 0;
+  color: #c5a5ff;
+}
+.jd-go:hover, .jd-go:focus {
+  background-color: rgba(197, 165, 255, 0.16);
+  color: #e0ceff;
+}
+.jd-go image { -gtk-icon-size: 28px; }
 
 /* 结果列表 */
 .jd-results, .jd-results listview, .jd-results row { background: transparent; }
 .jd-results row { border-radius: 10px; }
-.jd-results row:selected { background-color: rgba(99, 102, 241, 0.32); }
+.jd-results row:selected { background-color: rgba(197, 165, 255, 0.24); }
 .jd-results label { color: #d9d9e3; font-size: 14px; }
 .jd-results row:selected label { color: #ffffff; }
 .jd-status { color: #7c7c8a; font-size: 12px; }
@@ -428,15 +454,29 @@ def run_gui(engine):
             outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             outer.add_css_class("jd-inner")
             frame.append(outer)
+            self.inner = outer
 
-            self.entry = Gtk.SearchEntry()
+            entrybar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            entrybar.add_css_class("jd-entrybar")
+            outer.append(entrybar)
+
+            self.entry = Gtk.Entry()
             self.entry.add_css_class("jd-entry")
-            # 只保留放大镜图标和光标，不显示占位提示文字
-            self.entry.set_placeholder_text(None)
-            self.entry.set_tooltip_text("输入目录或文件名，Enter 跳转，↓ 展开收藏")
+            self.entry.set_has_frame(False)
+            self.entry.set_placeholder_text("搜索目录或文件…")
+            self.entry.set_tooltip_text("输入目录或文件名，Enter 跳转，↓ 展开收藏，→ 项目菜单")
             self.entry.set_hexpand(True)
             self.entry.connect("changed", self.on_query_changed)
-            outer.append(self.entry)
+            self.entry.connect("activate", lambda *_: self.accept("jump"))
+            entrybar.append(self.entry)
+
+            go = Gtk.Button()
+            go.set_icon_name("go-next-symbolic")
+            go.add_css_class("jd-go")
+            go.set_tooltip_text("跳转（Enter）")
+            go.connect("clicked", lambda *_: self.accept("jump"))
+            entrybar.append(go)
+            self.go_button = go
 
             key = Gtk.EventControllerKey()
             key.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -559,7 +599,12 @@ def run_gui(engine):
             self.rows = self.engine.search(query)
 
             # 空输入：只保留胶囊搜索框；有输入（或按了 ↓）：展开结果列表
-            self.listbox.set_visible(bool(query.strip()) or self.force_list)
+            show = bool(query.strip()) or self.force_list
+            self.listbox.set_visible(show)
+            if show:
+                self.inner.add_css_class("expanded")
+            else:
+                self.inner.remove_css_class("expanded")
 
             display = [pretty(p) + ("/" if is_dir else "") for p, is_dir in self.rows]
             self.model.splice(0, self.model.get_n_items(), display)
