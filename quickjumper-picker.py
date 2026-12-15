@@ -256,28 +256,19 @@ window.jd-window { background: transparent; }
   box-shadow: none;
 }
 
-/* 半透明深色胶囊：径向渐变，中心深、最外沿逐渐透明，没有硬边。
-   不再使用 1px 边框和阴影，避免出现一圈明显的轮廓。 */
+/* 半透明纯灰胶囊：单一颜色，不使用任何渐变、边框或阴影 */
 .jd-inner {
   border-radius: 55px;
   border: none;
-  background-color: transparent;
-  background-image: radial-gradient(ellipse at center,
-      rgba(12, 12, 16, 0.92) 0%,
-      rgba(12, 12, 16, 0.90) 78%,
-      rgba(12, 12, 16, 0.55) 93%,
-      rgba(12, 12, 16, 0.00) 100%);
+  background-color: rgba(128, 128, 128, 0.50);
+  background-image: none;
   padding: 6px 12px 6px 26px;
   box-shadow: none;
 }
 .jd-inner.expanded {
   border-radius: 26px;
   padding: 14px;
-  background-image: radial-gradient(ellipse at center,
-      rgba(12, 12, 16, 0.94) 0%,
-      rgba(12, 12, 16, 0.92) 82%,
-      rgba(12, 12, 16, 0.60) 95%,
-      rgba(12, 12, 16, 0.00) 100%);
+  background-image: none;
 }
 
 /* 结果列表区域的边距 */
@@ -320,7 +311,7 @@ window.jd-window { background: transparent; }
   color: rgba(255, 255, 255, 0.95);
   caret-color: #ffffff;
 }
-.jd-entry placeholder { color: rgba(255, 255, 255, 0.55); }
+.jd-entry placeholder { color: rgba(255, 255, 255, 0.85); }
 .jd-entry image { color: #8a8a96; }
 
 /* 右侧紫色箭头按钮（等于按 Enter） */
@@ -347,7 +338,7 @@ window.jd-window { background: transparent; }
 .jd-results row:selected { background-color: rgba(197, 165, 255, 0.24); }
 .jd-results label { color: #d9d9e3; font-size: 14px; }
 .jd-results row:selected label { color: #ffffff; }
-.jd-status { color: #7c7c8a; font-size: 12px; }
+.jd-status { color: rgba(255, 255, 255, 0.68); font-size: 12px; }
 
 /* 右方向键弹出的项目操作菜单（窗口内浮动卡片） */
 .jd-menu {

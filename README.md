@@ -14,7 +14,7 @@ QuickJumper is a **Listary-style launcher for GNOME** (Wayland and X11). Press a
 
 **Features**
 
-- Borderless translucent capsule search window with a purple action button; the background uses a radial gradient that fades out at the edges (no hard rim), collapsing to a bare capsule when empty and expanding to a rounded panel while typing (CSS themeable)
+- Borderless capsule search window with a purple action button and a flat translucent grey background (no gradients, no hard rim); collapses to a bare capsule when empty and expands to a rounded panel while typing (CSS themeable)
 - Fuzzy search over GTK bookmarks, recently used folders, `zoxide` history and a filename index (multi-keyword and CJK friendly)
 - Frecency ranking that learns from your choices
 - Smart jump: types the path into the focused file manager or file dialog, otherwise opens a new Nautilus window (files are revealed and selected)
@@ -60,7 +60,7 @@ quickjumper-index          # build the filename index
 
 ## 特性
 
-- **无边框半透明深色胶囊搜索框 + 紫色跳转按钮**：背景径向渐变，中心深、外沿淡出，没有硬边；空输入时只有胶囊，输入后展开为圆角面板，失焦自动关闭；样式可用 CSS 完全自定义（也可改回彩虹渐变描边）
+- **无边框半透明纯灰胶囊搜索框 + 紫色跳转按钮**：单一底色、无渐变、无硬边框；空输入时只有胶囊，输入后展开为圆角面板，失焦自动关闭；样式可用 CSS 完全自定义（也可改回彩虹渐变描边）
 - **多源搜索**
   - GTK 书签（Nautilus 侧栏、所有 GTK 文件对话框共用）
   - 最近访问目录（`recently-used.xbel`）
@@ -154,16 +154,15 @@ quickjumper-index          # 默认索引 $HOME
 
 ```css
 .jd-inner {
-  border: none;                       /* 不要硬边框 */
-  background-image: radial-gradient(ellipse at center,
-      rgba(12,12,16,0.92) 0%, rgba(12,12,16,0.90) 78%,
-      rgba(12,12,16,0.55) 93%, rgba(12,12,16,0) 100%);
+  border: none;
+  background-color: rgba(128, 128, 128, 0.50);  /* 半透明纯灰，无渐变 */
+  background-image: none;
 }
 .jd-entry { font-size: 20px; }        /* 字号 */
 .jd-go { color: #c5a5ff; }            /* 箭头按钮颜色 */
 ```
 
-完全不想要背景：把 `.jd-inner` 的 `background-image` 设为 `none`（保留 `border: none`），就只剩文字和渐变描边。
+调颜色/透明度：改 `rgba` 的前三个值（灰度）和第四个值（不透明度，0 为全透明、1 为不透明）。
 
 想恢复彩虹渐变描边，把 `.jd-frame` 改为 `padding: 3px; background-image: linear-gradient(...)`，并把 `.jd-inner` 的 `border` 设为 `none`。
 
