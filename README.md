@@ -155,7 +155,7 @@ quickjumper-index          # 默认索引 $HOME
 ```css
 .jd-inner {
   border: none;
-  background-color: rgba(128, 128, 128, 0.50);  /* 半透明纯灰，无渐变 */
+  background-color: rgba(20, 20, 20, 0.80);  /* 深灰，约 80% 不透明，无渐变 */
   background-image: none;
 }
 .jd-entry { font-size: 20px; }        /* 字号 */

@@ -27,7 +27,7 @@ window.jd-window { background: transparent; }
 .jd-inner {
   border-radius: 55px;
   border: none;
-  background-color: rgba(128, 128, 128, 0.50);
+  background-color: rgba(20, 20, 20, 0.80);
   background-image: none;
   padding: 6px 12px 6px 26px;
   box-shadow: none;
