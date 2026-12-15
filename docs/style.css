@@ -23,17 +23,28 @@ window.jd-window { background: transparent; }
   box-shadow: none;
 }
 
-/* 半透明深色胶囊；展开结果后变成普通圆角面板 */
+/* 半透明深色胶囊：径向渐变，中心深、最外沿逐渐透明，没有硬边。
+   不再使用 1px 边框和阴影，避免出现一圈明显的轮廓。 */
 .jd-inner {
   border-radius: 55px;
-  background-color: rgba(12, 12, 16, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.10);
+  border: none;
+  background-color: transparent;
+  background-image: radial-gradient(ellipse at center,
+      rgba(12, 12, 16, 0.92) 0%,
+      rgba(12, 12, 16, 0.90) 78%,
+      rgba(12, 12, 16, 0.55) 93%,
+      rgba(12, 12, 16, 0.00) 100%);
   padding: 6px 12px 6px 26px;
-  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.45);
+  box-shadow: none;
 }
 .jd-inner.expanded {
   border-radius: 26px;
   padding: 14px;
+  background-image: radial-gradient(ellipse at center,
+      rgba(12, 12, 16, 0.94) 0%,
+      rgba(12, 12, 16, 0.92) 82%,
+      rgba(12, 12, 16, 0.60) 95%,
+      rgba(12, 12, 16, 0.00) 100%);
 }
 
 /* 结果列表区域的边距 */
