@@ -519,7 +519,7 @@ def run_gui(engine):
             bottom.append(self.count)
             hint = Gtk.Label(xalign=1, hexpand=True)
             hint.add_css_class("jd-status")
-            hint.set_text("Enter 跳转 · → 菜单 · Ctrl+C 复制 · Ctrl+O 打开 · Ctrl+T 终端 · Ctrl+D 所在目录")
+            hint.set_text("Enter 打开/跳转 · → 菜单 · Ctrl+C 复制 · Ctrl+O 打开 · Ctrl+T 终端 · Ctrl+D 所在目录")
             bottom.append(hint)
             listbox.append(bottom)
             self.bottom = bottom

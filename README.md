@@ -42,7 +42,7 @@ quickjumper-index          # build the filename index
 |---|---|
 | type | fuzzy search directories and files |
 | `↓` (empty query) | show bookmarks / frequent folders |
-| `Enter` | jump (inject into the focused window, or open a new one) |
+| `Enter` | directories: jump; files: open with the default application (inside a file dialog the path is injected instead, so the file gets selected) |
 | `→` | per-item action menu |
 | `Ctrl+C` | copy path |
 | `Ctrl+O` / `Ctrl+T` / `Ctrl+D` | open / terminal / parent folder |
@@ -70,6 +70,7 @@ quickjumper-index          # build the filename index
 - **智能跳转**（AT-SPI 识别前台窗口）
   - 前台是 Nautilus 或文件对话框 → 在原窗口注入 `Ctrl+L` 跳转
   - 前台是其它窗口 / 桌面 → 新开 Nautilus 窗口（文件则打开所在目录并选中）
+- **文件回车即开**：选中文件按 Enter 直接用默认程序打开，不必先进目录（文件对话框中仍是注入路径选中）
 - **项目操作菜单**（右方向键）：打开、选择打开方式、所在目录、终端、复制路径、复制文件名、复制文件本身、加入收藏
 - **复制即可发送**：复制文件时同时提供 `text/uri-list` 和 `x-special/gnome-copied-files`，既能粘到 Nautilus，也能粘到**微信 / Telegram** 等聊天窗口；图片还会额外提供 `image/png`，可直接粘贴为图片发送
 - **外观可完全自定义**：`~/.config/quickjumper/style.css`
@@ -136,7 +137,7 @@ quickjumper-index          # 默认索引 $HOME
 | 输入文字 | 模糊搜索目录和文件（支持多关键词、中文） |
 | `↓`（空输入时） | 展开收藏 / 常用目录 |
 | `↑` `↓` | 移动选中项 |
-| `Enter` | 跳转：在原窗口注入路径，或新开文件管理器窗口 |
+| `Enter` | **目录**：在原窗口注入路径或新开文件管理器窗口；**文件**：直接用默认程序打开（若前台是文件对话框，则注入路径以选中该文件） |
 | `→` | 项目操作菜单 |
 | `Ctrl+C` / `Ctrl+Y` | 复制路径 |
 | `Ctrl+O` | 用默认程序打开 |

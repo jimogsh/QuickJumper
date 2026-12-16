@@ -513,6 +513,14 @@ fi
 [ "$DEBUG" = 1 ] && printf 'backend=%s target=%s focus=[%s] sel=%s\n' \
   "$BACKEND_REAL" "$TARGET" "$FOCUS_INFO" "$SEL" >&2
 
+# 选中的是文件：直接用默认程序打开。
+# 例外：前台是文件对话框时仍注入路径，这样才是“在对话框里选中该文件”。
+if [ "$ACTION" = jump ] && [ -f "$SEL" ] && [ "$TARGET" != dialog ] && [ "$MODE" != copy ]; then
+  open_with_default "$SEL"
+  notify-send -a quickjumper -i document-open "已用默认程序打开" "$SEL" 2>/dev/null || true
+  exit 0
+fi
+
 # 前台是其它窗口（或没有文件管理器在前台）：直接开新窗口，而不是盲目发按键
 if [ "$TARGET" = other ] && [ "$MODE" != copy ]; then
   if open_new_window "$SEL"; then
