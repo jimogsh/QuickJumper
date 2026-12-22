@@ -45,6 +45,7 @@ else
 fi
 command -v zoxide >/dev/null 2>&1 || info "可选：装 zoxide 可把终端常用目录加入候选"
 command -v fd >/dev/null 2>&1 || info "可选：装 fd 可加快索引构建"
+command -v doublecmd >/dev/null 2>&1 && info "检测到 Double Commander，可在 ~/.config/quickjumper/file-manager 中设为默认"
 
 info "安装到 $BIN"
 mkdir -p "$BIN"

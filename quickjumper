@@ -27,6 +27,18 @@ set -uo pipefail
 
 BOOKMARKS="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/bookmarks"
 RECENT="${XDG_DATA_HOME:-$HOME/.local/share}/recently-used.xbel"
+QJ_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/quickjumper"
+# 文件管理器偏好：auto（默认）| nautilus | doublecmd
+# 也可写入 ~/.config/quickjumper/file-manager
+FILE_MANAGER="${QUICKJUMPER_FILE_MANAGER:-}"
+if [ -z "$FILE_MANAGER" ] && [ -r "$QJ_CONFIG_DIR/file-manager" ]; then
+  FILE_MANAGER="$(head -n 1 "$QJ_CONFIG_DIR/file-manager" | tr -d '[:space:]')"
+fi
+FILE_MANAGER="${FILE_MANAGER:-auto}"
+case "$FILE_MANAGER" in
+  ""|auto|nautilus|doublecmd) ;;
+  *) FILE_MANAGER=auto ;;
+esac
 SELF_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 PICKER_PY="${JUMPDIR_PICKER:-$SELF_DIR/quickjumper-picker.py}"
 
@@ -383,6 +395,7 @@ classify_window() {
     *xdg-desktop-portal*) echo portal; return ;;
   esac
   case "$cls" in
+    *doublecmd*) echo doublecmd; return ;;
     *nautilus*|*nemo*|*caja*|*thunar*|*dolphin*|*pcmanfm*|*krusader*)
       echo filemanager; return ;;
   esac
@@ -501,9 +514,10 @@ TARGET="unknown"
 sleep 0.15   # 等选择器关闭、焦点回到原窗口
 if detect_focus; then
   case "${FOCUS_INFO%%$'\t'*}" in
-    nautilus) TARGET=filemanager ;;
-    dialog)   TARGET=dialog ;;
-    other)    TARGET=other ;;
+    nautilus)  TARGET=filemanager ;;
+    doublecmd) TARGET=doublecmd ;;
+    dialog)    TARGET=dialog ;;
+    other)     TARGET=other ;;
   esac
 fi
 if [ "$TARGET" = unknown ] && [ "$BACKEND_REAL" != none ]; then
@@ -518,6 +532,30 @@ fi
 if [ "$ACTION" = jump ] && [ -f "$SEL" ] && [ "$TARGET" != dialog ] && [ "$MODE" != copy ]; then
   open_with_default "$SEL"
   notify-send -a quickjumper -i document-open "已用默认程序打开" "$SEL" 2>/dev/null || true
+  exit 0
+fi
+
+# Double Commander：目录用其原生客户端协议跳转，不能发送 Ctrl+L
+# （在 DC 中 Ctrl+L 是“计算占用空间”）。
+# 规则：DC 在前台时总是支持；其它窗口时，仅在用户明确偏好 DC 或 DC 已在运行时启用。
+USE_DOUBLECMD=0
+if [ -d "$SEL" ] && [ "$MODE" != copy ] && [ "$TARGET" != dialog ]; then
+  if [ "$TARGET" = doublecmd ]; then
+    USE_DOUBLECMD=1
+  elif [ "$TARGET" != filemanager ] && [ "$FILE_MANAGER" = doublecmd ]; then
+    USE_DOUBLECMD=1
+  elif [ "$TARGET" = other ] && [ "$FILE_MANAGER" = auto ] && pgrep -x doublecmd >/dev/null 2>&1; then
+    USE_DOUBLECMD=1
+  fi
+fi
+if [ "$USE_DOUBLECMD" = 1 ]; then
+  if pgrep -x doublecmd >/dev/null 2>&1; then
+    # 激活已运行的实例并在活动面板打开目录，即使 DC 原来不在前台也可用
+    setsid doublecmd -C "$SEL" >/dev/null 2>&1 &
+  else
+    setsid doublecmd "$SEL" >/dev/null 2>&1 &
+  fi
+  notify-send -a quickjumper -i folder-open "已在 Double Commander 中打开" "$SEL" 2>/dev/null || true
   exit 0
 fi
 

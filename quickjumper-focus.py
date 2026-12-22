@@ -22,6 +22,8 @@ FILE_MANAGERS = ("nautilus", "nemo", "caja", "thunar", "dolphin", "pcmanfm", "kr
 
 def classify(app_name, title):
     low = (app_name or "").lower()
+    if "doublecmd" in low or "double commander" in low:
+        return "doublecmd"
     if any(key in low for key in FILE_MANAGERS):
         return "nautilus"
     if "xdg-desktop-portal" in low or TITLE_RE.search(title or ""):

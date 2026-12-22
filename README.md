@@ -48,6 +48,8 @@ quickjumper-index          # build the filename index
 | `Ctrl+O` / `Ctrl+T` / `Ctrl+D` | open / terminal / parent folder |
 | `Esc` or focus loss | close |
 
+**Double Commander** is supported through its native `doublecmd -C PATH` client command: a running instance is activated and navigated directly, without relying on `Ctrl+L` (which means “calculate occupied space” in Double Commander). Set `~/.config/quickjumper/file-manager` to `doublecmd` to always prefer it, or `auto` to use it when already running.
+
 **Configuration**
 
 - Index roots: `~/.config/quickjumper/roots` (one path per line), then `quickjumper-index --force`
@@ -69,7 +71,8 @@ quickjumper-index          # build the filename index
 - **frecency 自学习**：按使用频率和新近度排序，越用越准
 - **智能跳转**（AT-SPI 识别前台窗口）
   - 前台是 Nautilus 或文件对话框 → 在原窗口注入 `Ctrl+L` 跳转
-  - 前台是其它窗口 / 桌面 → 新开 Nautilus 窗口（文件则打开所在目录并选中）
+  - 前台是其它窗口 / 桌面 → 新开文件管理器窗口（Nautilus 或 Double Commander）
+  - **Double Commander**：已运行时通过 `doublecmd -C 路径` 激活原窗口并跳转；未运行时也可按偏好启动
 - **文件回车即开**：选中文件按 Enter 直接用默认程序打开，不必先进目录（文件对话框中仍是注入路径选中）
 - **项目操作菜单**（右方向键）：打开、选择打开方式、所在目录、终端、复制路径、复制文件名、复制文件本身、加入收藏
 - **复制即可发送**：复制文件时同时提供 `text/uri-list` 和 `x-special/gnome-copied-files`，既能粘到 Nautilus，也能粘到**微信 / Telegram** 等聊天窗口；图片还会额外提供 `image/png`，可直接粘贴为图片发送
@@ -168,6 +171,10 @@ quickjumper-index          # 默认索引 $HOME
 想恢复彩虹渐变描边，把 `.jd-frame` 改为 `padding: 3px; background-image: linear-gradient(...)`，并把 `.jd-inner` 的 `border` 设为 `none`。
 
 完整示例见 [`docs/style.css`](docs/style.css)。删掉该文件即恢复默认。
+
+**文件管理器偏好**：`~/.config/quickjumper/file-manager`，可写 `auto`、`nautilus` 或 `doublecmd`。
+`auto` 下，若 Double Commander 已在运行且前台不是其它文件管理器，目录会直接在 Double Commander 中打开；
+`doublecmd` 则无论是否运行都优先使用 Double Commander。也可用环境变量 `QUICKJUMPER_FILE_MANAGER` 覆盖。
 
 **使用记录**：`~/.local/share/quickjumper/frecency.json`，删除即重置排序。
 
