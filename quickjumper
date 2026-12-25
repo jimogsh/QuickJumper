@@ -28,18 +28,8 @@ set -uo pipefail
 BOOKMARKS="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/bookmarks"
 RECENT="${XDG_DATA_HOME:-$HOME/.local/share}/recently-used.xbel"
 QJ_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/quickjumper"
-# 文件管理器偏好：auto（默认）| nautilus | doublecmd
-# 也可写入 ~/.config/quickjumper/file-manager
-FILE_MANAGER="${QUICKJUMPER_FILE_MANAGER:-}"
-if [ -z "$FILE_MANAGER" ] && [ -r "$QJ_CONFIG_DIR/file-manager" ]; then
-  FILE_MANAGER="$(head -n 1 "$QJ_CONFIG_DIR/file-manager" | tr -d '[:space:]')"
-fi
-FILE_MANAGER="${FILE_MANAGER:-auto}"
-case "$FILE_MANAGER" in
-  ""|auto|nautilus|doublecmd) ;;
-  *) FILE_MANAGER=auto ;;
-esac
 SELF_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+FOCUS_PY="$SELF_DIR/quickjumper-focus.py"
 PICKER_PY="${JUMPDIR_PICKER:-$SELF_DIR/quickjumper-picker.py}"
 
 MODE=auto          # auto | copy | force | list
@@ -184,7 +174,8 @@ filter_noise() {
 
 TMP_LIST="$(mktemp)"
 TMP_OUT="$(mktemp)"
-trap 'rm -f "$TMP_LIST" "$TMP_OUT"' EXIT
+TMP_FOCUS="$(mktemp)"
+trap 'rm -f "$TMP_LIST" "$TMP_OUT" "$TMP_FOCUS"' EXIT
 
 {
   build_candidates
@@ -200,6 +191,14 @@ if [ ! -s "$TMP_LIST" ]; then
   notify-send -a quickjumper -i dialog-warning "没有可用的目录" \
     "书签、最近记录和 zoxide 都是空的" 2>/dev/null || true
   exit 1
+fi
+
+# 在搜索框弹出前就在后台识别原前台窗口：用户选择时识别已完成，
+# 不必再等待搜索框关闭，减少选择后的延迟，也避免焦点竞争。
+FOCUS_PID=""
+if [ -f "$FOCUS_PY" ]; then
+  timeout 3 python3 "$FOCUS_PY" > "$TMP_FOCUS" 2>/dev/null &
+  FOCUS_PID=$!
 fi
 
 # ---------- 选择器 ----------
@@ -481,11 +480,25 @@ send_keys() {
 }
 
 # ---------- 前台窗口探测（AT-SPI，Wayland/X11 都可用） ----------
-FOCUS_PY="$SELF_DIR/quickjumper-focus.py"
 FOCUS_INFO=""
 detect_focus() {
-  [ -f "$FOCUS_PY" ] || return 1
-  FOCUS_INFO="$(python3 "$FOCUS_PY" 2>/dev/null)" || return 1
+  [ -n "$FOCUS_PID" ] || return 1
+  # 正常在选择前已完成；异常应用阻塞 AT-SPI 时最多再等 1 秒。
+  local i
+  for i in {1..20}; do
+    kill -0 "$FOCUS_PID" 2>/dev/null || break
+    sleep 0.05
+  done
+  if kill -0 "$FOCUS_PID" 2>/dev/null; then
+    kill "$FOCUS_PID" 2>/dev/null
+    FOCUS_INFO=$'other\t\t(timeout)'
+    return 0
+  fi
+  if [ ! -s "$TMP_FOCUS" ]; then
+    FOCUS_INFO=$'other\t\t(no active window)'
+    return 0
+  fi
+  FOCUS_INFO="$(cat "$TMP_FOCUS")"
   [ -n "$FOCUS_INFO" ]
 }
 
@@ -511,7 +524,6 @@ open_new_window() {
 
 BACKEND_REAL="$(detect_backend)"
 TARGET="unknown"
-sleep 0.15   # 等选择器关闭、焦点回到原窗口
 if detect_focus; then
   case "${FOCUS_INFO%%$'\t'*}" in
     nautilus)  TARGET=filemanager ;;
@@ -535,22 +547,10 @@ if [ "$ACTION" = jump ] && [ -f "$SEL" ] && [ "$TARGET" != dialog ] && [ "$MODE"
   exit 0
 fi
 
-# Double Commander：目录用其原生客户端协议跳转，不能发送 Ctrl+L
-# （在 DC 中 Ctrl+L 是“计算占用空间”）。
-# 规则：DC 在前台时总是支持；其它窗口时，仅在用户明确偏好 DC 或 DC 已在运行时启用。
-USE_DOUBLECMD=0
-if [ -d "$SEL" ] && [ "$MODE" != copy ] && [ "$TARGET" != dialog ]; then
-  if [ "$TARGET" = doublecmd ]; then
-    USE_DOUBLECMD=1
-  elif [ "$TARGET" != filemanager ] && [ "$FILE_MANAGER" = doublecmd ]; then
-    USE_DOUBLECMD=1
-  elif [ "$TARGET" = other ] && [ "$FILE_MANAGER" = auto ] && pgrep -x doublecmd >/dev/null 2>&1; then
-    USE_DOUBLECMD=1
-  fi
-fi
-if [ "$USE_DOUBLECMD" = 1 ]; then
+# Double Commander 在前台：用原生客户端协议在当前程序跳转。
+# 不再因为 DC 正在运行就启动或切换到它；其它窗口一律新开 Nautilus。
+if [ -d "$SEL" ] && [ "$TARGET" = doublecmd ] && [ "$MODE" != copy ]; then
   if pgrep -x doublecmd >/dev/null 2>&1; then
-    # 激活已运行的实例并在活动面板打开目录，即使 DC 原来不在前台也可用
     setsid doublecmd -C "$SEL" >/dev/null 2>&1 &
   else
     setsid doublecmd "$SEL" >/dev/null 2>&1 &

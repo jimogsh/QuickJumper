@@ -42,40 +42,70 @@ def main():
         print(f"unknown\t\t{exc}")
         return 0
 
-    active = None
+    # 个别应用会阻塞 AT-SPI 调用：限制单次调用超时，并优先检查文件管理器，
+    # 避免为了找 Nautilus/Double Commander 而被无关应用拖慢。
+    try:
+        Atspi.set_timeout(150, 500)
+    except Exception:
+        pass
+
+    apps = []
     for i in range(desktop.get_child_count()):
-        app = desktop.get_child_at_index(i)
+        try:
+            apps.append(desktop.get_child_at_index(i))
+        except Exception:
+            continue
+
+    def app_name(app):
+        try:
+            return app.get_name() or ""
+        except Exception:
+            return ""
+
+    def active_window(app):
         try:
             count = app.get_child_count()
         except Exception:
-            continue
+            return None
+        if count <= 0:
+            return None
         for j in range(count):
-            win = app.get_child_at_index(j)
             try:
-                if not win.get_state_set().contains(Atspi.StateType.ACTIVE):
-                    continue
+                win = app.get_child_at_index(j)
+                if win.get_state_set().contains(Atspi.StateType.ACTIVE):
+                    return win
             except Exception:
                 continue
-            active = (app, win)
-            break
-        if active:
-            break
+        return None
 
-    if not active:
-        # 有些应用（如部分 Qt 程序）不暴露无障碍树，拿不到 ACTIVE 窗口
-        print("other\t\t")
-        return 0
+    def emit(app, win):
+        name = app_name(app)
+        try:
+            title = win.get_name() or ""
+        except Exception:
+            title = ""
+        print(f"{classify(name, title)}\t{name}\t{title}")
 
-    app, win = active
-    try:
-        app_name = app.get_name() or ""
-    except Exception:
-        app_name = ""
-    try:
-        title = win.get_name() or ""
-    except Exception:
-        title = ""
-    print(f"{classify(app_name, title)}\t{app_name}\t{title}")
+    # 第一遍只查文件管理器，命中即返回，通常 <100ms。
+    for app in apps:
+        name = app_name(app)
+        if "doublecmd" not in name.lower() and not any(
+                key in name.lower() for key in FILE_MANAGERS):
+            continue
+        win = active_window(app)
+        if win is not None:
+            emit(app, win)
+            return 0
+
+    # 第二遍查对话框及其它前台窗口。
+    for app in apps:
+        win = active_window(app)
+        if win is not None:
+            emit(app, win)
+            return 0
+
+    # 有些应用（如未开启无障碍的 Qt 程序）不暴露 ACTIVE 窗口
+    print("other\t\t")
     return 0
 
 
