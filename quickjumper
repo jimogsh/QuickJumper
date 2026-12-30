@@ -547,17 +547,45 @@ if [ "$ACTION" = jump ] && [ -f "$SEL" ] && [ "$TARGET" != dialog ] && [ "$MODE"
   exit 0
 fi
 
-# Double Commander 在前台：用原生客户端协议在当前程序跳转。
-# 不再因为 DC 正在运行就启动或切换到它；其它窗口一律新开 Nautilus。
-if [ -d "$SEL" ] && [ "$TARGET" = doublecmd ] && [ "$MODE" != copy ]; then
-  if pgrep -x doublecmd >/dev/null 2>&1; then
-    setsid doublecmd -C "$SEL" >/dev/null 2>&1 &
-  else
-    setsid doublecmd "$SEL" >/dev/null 2>&1 &
-  fi
-  notify-send -a quickjumper -i folder-open "已在 Double Commander 中打开" "$SEL" 2>/dev/null || true
-  exit 0
-fi
+# Double Commander 的 Shift+F2 命令行只作用于当前焦点面板（左/右均可），
+# 因此无需猜测活动面板，也不会像 doublecmd -C 那样偶尔启动新实例。
+send_keys_doublecmd() {
+  local backend="$1"
+  sleep 0.40
+  case "$backend" in
+    xdotool)
+      xdotool key --clearmodifiers shift+F2 || return 1
+      sleep 0.25
+      xdotool key --clearmodifiers ctrl+a || return 1
+      sleep 0.05
+      xdotool key --clearmodifiers ctrl+v || return 1
+      sleep 0.15
+      [ "$PRESS_ENTER" = 1 ] && xdotool key Return
+      ;;
+    ydotool)
+      # Shift=42 F2=60 Ctrl=29 A=30 V=47 Enter=28
+      ydotool key -d 15 42:1 60:1 60:0 42:0 || return 1
+      sleep 0.25
+      ydotool key -d 15 29:1 30:1 30:0 29:0 || return 1
+      sleep 0.05
+      ydotool key -d 15 29:1 47:1 47:0 29:0 || return 1
+      sleep 0.15
+      [ "$PRESS_ENTER" = 1 ] && ydotool key -d 15 28:1 28:0
+      ;;
+    wtype)
+      wtype -M shift -k F2 -m shift || return 1
+      sleep 0.25
+      wtype -M ctrl -k a -m ctrl || return 1
+      sleep 0.05
+      wtype -M ctrl -k v -m ctrl || return 1
+      sleep 0.15
+      [ "$PRESS_ENTER" = 1 ] && wtype -k Return
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
 
 # 前台是其它窗口（或没有文件管理器在前台）：直接开新窗口，而不是盲目发按键
 if [ "$TARGET" = other ] && [ "$MODE" != copy ]; then
@@ -573,13 +601,22 @@ case "$MODE" in
   force) SHOULD_SEND=1 ;;
   auto)
     case "$TARGET" in
-      dialog|filemanager|portal) SHOULD_SEND=1 ;;
+      dialog|filemanager|doublecmd|portal) SHOULD_SEND=1 ;;
     esac
     ;;
 esac
 [ "$BACKEND_REAL" = none ] && SHOULD_SEND=0
 
 # ---------- 执行 ----------
+if [ -d "$SEL" ] && [ "$TARGET" = doublecmd ] && [ "$SHOULD_SEND" = 1 ]; then
+  copy_path "cd \"$SEL\""
+  if send_keys_doublecmd "$BACKEND_REAL"; then
+    notify-send -a quickjumper -i folder-open "已在当前面板打开" "$SEL" 2>/dev/null || true
+    exit 0
+  fi
+  copy_path "$SEL"   # 注入失败时恢复为普通路径剪贴板
+fi
+
 if [ "$SHOULD_SEND" = 1 ] && send_keys "$BACKEND_REAL"; then
   notify-send -a quickjumper -i folder "已跳转" "$SEL" 2>/dev/null || true
   exit 0

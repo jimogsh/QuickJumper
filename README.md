@@ -48,7 +48,7 @@ quickjumper-index          # build the filename index
 | `Ctrl+O` / `Ctrl+T` / `Ctrl+D` | open / terminal / parent folder |
 | `Esc` or focus loss | close |
 
-**Double Commander** is supported through its native `doublecmd -C PATH` client command when it is the foreground application; other foreground applications get a new Nautilus window instead. To let QuickJumper detect Double Commander, enable Qt accessibility with `QT_ACCESSIBILITY=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 doublecmd` (or add these variables to its desktop launcher). Without them, Double Commander has no AT-SPI window tree and is treated as “other”.
+**Double Commander** is supported through its `Shift+F2` command line: QuickJumper runs `cd "PATH"` there, so navigation happens in the **currently focused panel** (left or right) without starting another instance. To let QuickJumper detect Double Commander, enable Qt accessibility with `QT_ACCESSIBILITY=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 doublecmd` (or add these variables to its desktop launcher). Without them, Double Commander has no AT-SPI window tree and is treated as “other”.
 
 **Configuration**
 
@@ -71,7 +71,7 @@ quickjumper-index          # build the filename index
 - **frecency 自学习**：按使用频率和新近度排序，越用越准
 - **智能跳转**（AT-SPI 识别前台窗口）
   - 前台是 Nautilus 或文件对话框 → 在原窗口注入 `Ctrl+L` 跳转
-  - 前台是 Double Commander → 通过 `doublecmd -C 路径` 在当前程序跳转
+  - 前台是 Double Commander → 通过 `Shift+F2` 命令行执行 `cd "路径"`，在**当前焦点面板**跳转（左右面板均可，不启动新实例）
   - 前台是其它窗口 / 桌面 → 一律新开 Nautilus 窗口（不再因 Double Commander 正在运行而切换到它）
 - **文件回车即开**：选中文件按 Enter 直接用默认程序打开，不必先进目录（文件对话框中仍是注入路径选中）
 - **项目操作菜单**（右方向键）：打开、选择打开方式、所在目录、终端、复制路径、复制文件名、复制文件本身、加入收藏
